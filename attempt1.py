@@ -5,11 +5,12 @@ import time
 from datetime import datetime
 from geopy.distance import geodesic
 
+
 class TwoGISSimpleOptimizer:
     def __init__(self, api_key):
         self.api_key = api_key
         self.geocode_url = "https://catalog.api.2gis.com/3.0/items/geocode"
-    
+
     def geocode_address(self, address):
         """Геокодирование через 2GIS"""
         try:
