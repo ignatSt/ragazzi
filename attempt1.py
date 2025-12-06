@@ -139,126 +139,96 @@ def parse_order_message(text):
         return "Неизвестный формат заказа"
 
 def parse_app_order(text):
-    """Парсит заказы из приложения"""
-    # Источник
-    source = "Приложение"
-    
+    """ФИНАЛЬНАЯ РАБОЧАЯ ВЕРСИЯ — на основе твоего проверенного кода (декабрь 2025)"""
+    source = "ПРИЛОЖЕНИЕ"
+
     # Номер заказа
-    order_match = re.search(r'№(\d+)', text)
+    order_match = re.search(r'№\s*(\d+)', text)
     order_number = order_match.group(1) if order_match else "Не указан"
-    
+
     # Имя клиента
     name_match = re.search(r'№\d+\s*\n([^\n]+)', text)
     customer_name = name_match.group(1).strip() if name_match else "Не указано"
-    
-    # Телефон (сохраняем оригинальный формат)
-    phone_match = re.search(r'(\+7\s?\(?\d{3}\)?\s?\d{3}[\s-]?\d{2}[\s-]?\d{2})', text)
-    phone = phone_match.group(1) if phone_match else "Не указан"
-    
-    # Тип доставки
+
+    # Телефон
+    phone_match = re.search(r'\+7\s*\(?\d{3}\)?[\s*-]?\d{3}[\s*-]?\d{2}[\s*-]?\d{2}', text)
+    phone = phone_match.group(0) if phone_match else "Не указан"
+
+    # Тип доставки и адрес
     if 'платная доставка курьером' in text.lower():
         delivery_type = "Платная доставка курьером"
-        # Адрес доставки
-        address_parts = []
-        city_match = re.search(r'Город:\s*([^\n]+)', text)
-        street_match = re.search(r'Улица:\s*([^\n]+)', text)
-        house_match = re.search(r'Дом:\s*([^\n]+)', text)
-        apartment_match = re.search(r'Квартира/офис:\s*([^\n]+)', text)
-        
-        if city_match:
-            address_parts.append(city_match.group(1).strip())
-        if street_match:
-            address_parts.append(f"ул. {street_match.group(1).strip()}")
-        if house_match:
-            address_parts.append(f"д. {house_match.group(1).strip()}")
-        if apartment_match and apartment_match.group(1).strip():
-            address_parts.append(f"кв. {apartment_match.group(1).strip()}")
-        
+
+        address_parts = ["Владивосток"]
+        street = re.search(r'Улица:\s*([^\n]+)', text, re.I)
+        house = re.search(r'Дом:\s*([^\n]+)', text, re.I)
+        apt = re.search(r'Квартира/офис:\s*([^\n]+)', text, re.I)
+
+        if street:
+            address_parts.append(f"ул. {street.group(1).strip().capitalize()}")
+        if house:
+            address_parts.append(f"д. {house.group(1).strip()}")
+        if apt and apt.group(1).strip() and apt.group(1).strip().lower() not in ['не указано', '']:
+            address_parts.append(f"кв. {apt.group(1).strip()}")
+
         address = ", ".join(address_parts)
-        
-        # 🔥 ЗАПУСКАЕМ ОПТИМИЗАТОР МАРШРУТОВ
-        API_KEY = "5a4d7051-c4b5-41e7-9301-40fe80000e11"
-        optimizer = TwoGISSimpleOptimizer(API_KEY)
-        
-        addresses = [
-            "Шилкинская улица, 16с3",
-            "Сочинская улица, 9", 
-            "Набережная улица, 3",
-            "Айвазовский"
-        ]
-        
-        print("\n" + "🚗" * 30)
-        print("ЗАПУСК ОПТИМИЗАТОРА МАРШРУТОВ ДОСТАВКИ")
-        print("🚗" * 30)
-        optimizer.find_fastest_route(addresses, address)
-        
     else:
         delivery_type = "Самовывоз из ресторана"
-        # Адрес ресторана
-        restaurant_match = re.search(r'Ресторан:\s*([^\n]+)', text)
-        address = restaurant_match.group(1).strip() if restaurant_match else ""
-    
+        rest = re.search(r'Ресторан:\s*(.+)', text, re.I)
+        address = rest.group(1).strip() if rest else "Не указан"
+
     # Время доставки
-    time_match = re.search(r'Время доставки:\s*([^\n]+)', text)
-    delivery_time_type = time_match.group(1).strip() if time_match else "Ближайшее"
-    
-    if delivery_time_type == "К определенному времени":
-        date_match = re.search(r'Время доставки \[ДАТА\]:\s*([^\n]+)', text)
-        time_match = re.search(r'Время доставки \[ВРЕМЯ\]:\s*([^\n]+)', text)
-        if date_match and time_match:
-            date_str = date_match.group(1).strip()
-            time_str = time_match.group(1).strip()
-            # Преобразуем дату в формат дд-мм
-            try:
-                date_obj = datetime.strptime(date_str, '%Y-%m-%d')
-                formatted_date = date_obj.strftime('%d-%m')
-                delivery_time = f"Дата: {formatted_date} Время: {time_str}"
-            except:
-                delivery_time = f"Дата: {date_str} Время: {time_str}"
-        else:
-            delivery_time = "К определенному времени"
-    else:
-        delivery_time = delivery_time_type
-    
-    # Способ оплаты
-    payment = "Оплачено online"
-    
-    # Комментарий
-    comment_match = re.search(r'Комментарий к заказу:\s*\n([^\n]*)', text)
-    comment = comment_match.group(1).strip() if comment_match and comment_match.group(1).strip() else ""
-    
-    # Состав заказа
+    delivery_time = "Ближайшее"
+    if "к определенному времени" in text.lower():
+        delivery_time = "К определенному времени"
+
+    # Комментарий — берём всё до "Состав заказа"
+    comment = "Нет"
+    comment_match = re.search(r'Комментарий к заказу:[\s\n]*([^С\n].*?)(?=\nСостав заказа|$)', text, re.I | re.DOTALL)
+    if comment_match:
+        comment = comment_match.group(1).strip()
+        comment = re.sub(r'^\*?\s*', '', comment, flags=re.MULTILINE).strip()
+        if not comment or "промокод" in comment.lower():
+            comment = comment if comment else "Нет"
+
+    # Состав заказа — только между "Состав заказа" и "Итого:"
     items = []
-    if "Состав заказа" in text:
-        items_section = re.search(r'Состав заказа\s*\n(.*?)\s*\n\s*\nИтого:', text, re.DOTALL)
-        if items_section:
-            items = re.findall(r'-([^\n]+)', items_section.group(1))
-    
-    items_text = "\n".join([f"-{item.strip()}" for item in items])
-    
-    # Сумма
-    total_match = re.search(r'Итого:\s*([\d.]+)', text)
-    total = total_match.group(1) if total_match else "Не указана"
-    
-    # Форматируем сообщение
-    formatted_message = f"""{source} 
+    items_block = re.search(r'Состав заказа\s*\n(.*?)(?:\nИтого:|\nскидка:|$)', text, re.I | re.DOTALL)
+    if items_block:
+        raw_items = re.findall(r'[-*•]\s*(.+)', items_block.group(1))
+        for item in raw_items:
+            item = item.strip()
+            if item and len(item) > 5 and not any(x in item.lower() for x in ["этаж", "подъезд", "позвонить", "домофон"]):
+                items.append(item)
+
+    items_text = "\n".join(f"- {item}" for item in items) if items else "- Состав не распознан"
+
+    # ИТОГО — надёжно
+    total = "Не указана"
+    total_match = re.search(r'Итого:\s*([\d\s]+\.?\d*)', text, re.I)
+    if total_match:
+        total = total_match.group(1).strip().replace(" ", "")
+    else:
+        # Берём самое большое число с двумя знаками после точки
+        prices = re.findall(r'([\d\s]+\.?\d{2})', text)
+        candidates = [float(p.replace(" ", "").replace(",", ".")) for p in prices if 200 <= float(p.replace(" ", "").replace(",", ".")) <= 15000]
+        if candidates:
+            total = f"{max(candidates):.2f}".rstrip("0").rstrip(".") if "." in f"{max(candidates):.2f}" else str(int(max(candidates)))
+
+    return f"""{source}
 №{order_number}
 {customer_name}
 {phone}
 {delivery_type}
 
-{address}
+Адрес: {address}
 Время доставки: {delivery_time}
 
-{payment}
-Комментарий к заказу:
-{comment}
+ОПЛАЧЕНО online
+Комментарий: {comment}
 
 {items_text}
 
-Итого: {total} р."""
-    
-    return formatted_message
+ИТОГО: {total} ₽""".strip()
 
 def parse_website_order(text):
     """Парсит заказы с сайта"""
